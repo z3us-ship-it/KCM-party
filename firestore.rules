@@ -1,0 +1,296 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global default deny
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // Core primitives
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+    function isValidTicketCode(code) {
+      return code is string && code.size() >= 6 && code.size() <= 20 && code.matches('^[A-Z0-9]{2,8}-[A-F0-9]{8}$');
+    }
+    function incoming() {
+      return request.resource.data;
+    }
+    function existing() {
+      return resource.data;
+    }
+    function isSignedIn() {
+      return request.auth != null && request.auth.token.email_verified == true;
+    }
+    function isSuperAdmin() {
+      return isSignedIn() && request.auth.token.email == 'zeusishim010100@gmail.com';
+    }
+    function isOrganizerMember(organizerId) {
+      return isSuperAdmin() || (
+        isSignedIn() &&
+        isValidId(organizerId) &&
+        exists(/databases/$(database)/documents/organizerMembers/$(organizerId + '_' + request.auth.uid))
+      );
+    }
+    function isOrganizerAdmin(organizerId) {
+      return isSuperAdmin() || (
+        isSignedIn() &&
+        isValidId(organizerId) &&
+        exists(/databases/$(database)/documents/organizerMembers/$(organizerId + '_' + request.auth.uid)) &&
+        get(/databases/$(database)/documents/organizerMembers/$(organizerId + '_' + request.auth.uid)).data.role in ['owner', 'admin']
+      );
+    }
+
+    // Validation Blueprints
+    function isValidOrganizer(data) {
+      return data.keys().hasAll(['slug', 'name', 'contactEmail', 'createdAt'])
+        && data.keys().hasOnly(['slug', 'name', 'contactEmail', 'createdAt'])
+        && data.slug is string && data.slug.size() >= 2 && data.slug.size() <= 50 && data.slug.matches('^[a-z0-9-]+$')
+        && data.name is string && data.name.size() >= 2 && data.name.size() <= 100
+        && data.contactEmail is string && data.contactEmail.size() >= 5 && data.contactEmail.size() <= 120
+        && data.createdAt is timestamp;
+    }
+
+    function isValidOrganizerMember(data, memberId) {
+      return data.keys().hasAll(['organizerId', 'uid', 'email', 'role', 'createdAt'])
+        && data.keys().hasOnly(['organizerId', 'uid', 'email', 'role', 'createdAt'])
+        && isValidId(data.organizerId)
+        && isValidId(data.uid)
+        && memberId == data.organizerId + '_' + data.uid
+        && data.email is string && data.email.size() >= 5 && data.email.size() <= 120
+        && data.role in ['owner', 'admin', 'staff']
+        && data.createdAt is timestamp;
+    }
+
+    function isValidEvent(data) {
+      return data.keys().hasAll([
+          'organizerId', 'slug', 'name', 'description', 'startsAt', 'endsAt',
+          'timezone', 'location', 'capacity', 'currency', 'codePrefix', 'status',
+          'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'organizerId', 'slug', 'name', 'description', 'startsAt', 'endsAt',
+          'timezone', 'location', 'capacity', 'currency', 'codePrefix', 'status',
+          'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.organizerId)
+        && data.slug is string && data.slug.size() >= 2 && data.slug.size() <= 64 && data.slug.matches('^[a-z0-9-]+$')
+        && data.name is string && data.name.size() >= 2 && data.name.size() <= 120
+        && data.description is string && data.description.size() <= 2000
+        && data.startsAt is string && data.startsAt.size() >= 10 && data.startsAt.size() <= 40
+        && data.endsAt is string && data.endsAt.size() >= 10 && data.endsAt.size() <= 40
+        && data.timezone is string && data.timezone.size() >= 2 && data.timezone.size() <= 64
+        && data.location is string && data.location.size() >= 2 && data.location.size() <= 200
+        && data.capacity is int && data.capacity > 0 && data.capacity <= 100000
+        && data.currency is string && data.currency.size() == 3 && data.currency.matches('^[A-Z]{3}$')
+        && data.codePrefix is string && data.codePrefix.size() >= 2 && data.codePrefix.size() <= 8 && data.codePrefix.matches('^[A-Z0-9]{2,8}$')
+        && data.status in ['draft', 'published', 'closed', 'cancelled']
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidTicketType(data, eventId) {
+      return data.keys().hasAll(['eventId', 'name', 'description', 'price', 'active', 'sortOrder'])
+        && data.keys().hasOnly(['eventId', 'name', 'description', 'price', 'capacity', 'active', 'sortOrder'])
+        && data.eventId == eventId
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 60
+        && data.description is string && data.description.size() <= 400
+        && data.price is int && data.price >= 0 && data.price <= 10000000
+        && (!('capacity' in data) || data.capacity == null || (data.capacity is int && data.capacity > 0))
+        && data.active is bool
+        && data.sortOrder is int && data.sortOrder >= 0 && data.sortOrder <= 1000;
+    }
+
+    function isValidTicketBase(data, ticketId) {
+      return data.keys().hasAll([
+          'eventId', 'organizerId', 'ticketTypeId', 'ticketCode', 'guestName',
+          'guestEmail', 'category', 'price', 'currency', 'paymentStatus',
+          'checkedIn', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'eventId', 'organizerId', 'ticketTypeId', 'ticketCode', 'guestName',
+          'guestEmail', 'category', 'price', 'currency', 'paymentStatus',
+          'paymentProvider', 'paymentReference', 'checkedIn', 'checkedInAt',
+          'checkedInBy', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.eventId)
+        && isValidId(data.organizerId)
+        && isValidId(data.ticketTypeId)
+        && isValidTicketCode(ticketId)
+        && data.ticketCode == ticketId
+        && data.guestName is string && data.guestName.size() >= 2 && data.guestName.size() <= 80
+        && data.guestEmail is string && data.guestEmail.size() >= 5 && data.guestEmail.size() <= 120
+        && data.guestEmail.matches('^[a-z0-9._%+\\-]+@[a-z0-9.\\-]+\\.[a-z]{2,}$')
+        && data.category is string && data.category.size() >= 1 && data.category.size() <= 60
+        && data.price is int && data.price >= 0 && data.price <= 10000000
+        && data.currency is string && data.currency.size() == 3 && data.currency.matches('^[A-Z]{3}$')
+        && data.paymentStatus in ['pending', 'paid', 'refunded', 'void']
+        && (!('paymentProvider' in data) || (data.paymentProvider is string && data.paymentProvider.size() <= 40))
+        && (!('paymentReference' in data) || (data.paymentReference is string && data.paymentReference.size() <= 120))
+        && data.checkedIn is bool
+        && (!('checkedInAt' in data) || data.checkedInAt is timestamp)
+        && (!('checkedInBy' in data) || (data.checkedInBy is string && data.checkedInBy.size() <= 128))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidAuditLog(data) {
+      return data.keys().hasAll(['eventId', 'organizerId', 'actorUid', 'actorEmail', 'action', 'summary', 'createdAt'])
+        && data.keys().hasOnly(['eventId', 'organizerId', 'ticketCode', 'actorUid', 'actorEmail', 'action', 'summary', 'createdAt'])
+        && isValidId(data.eventId)
+        && isValidId(data.organizerId)
+        && (!('ticketCode' in data) || isValidTicketCode(data.ticketCode))
+        && data.actorUid == request.auth.uid
+        && data.actorEmail is string && data.actorEmail.size() >= 3 && data.actorEmail.size() <= 120
+        && data.action in [
+          'payment_confirmed', 'payment_refunded', 'ticket_checked_in',
+          'event_created', 'event_updated', 'ticket_type_updated', 'member_added'
+        ]
+        && data.summary is string && data.summary.size() >= 2 && data.summary.size() <= 300
+        && data.createdAt == request.time;
+    }
+
+    // Connection check document (read-only ping)
+    match /test/connection {
+      allow get: if true;
+    }
+
+    // Organizers
+    match /organizers/{organizerId} {
+      allow get: if isValidId(organizerId) && isOrganizerMember(organizerId);
+      allow list: if isSuperAdmin();
+      allow create: if isSuperAdmin() && isValidId(organizerId) && isValidOrganizer(incoming()) && incoming().createdAt == request.time;
+      allow update: if isValidId(organizerId) && isOrganizerAdmin(organizerId) && isValidOrganizer(incoming()) && incoming().createdAt == existing().createdAt;
+    }
+
+    // Organizer Members
+    match /organizerMembers/{memberId} {
+      allow get: if isValidId(memberId) && isSignedIn() && (
+        isSuperAdmin() ||
+        existing().uid == request.auth.uid ||
+        isOrganizerAdmin(existing().organizerId)
+      );
+      allow list: if isSignedIn() && (
+        isSuperAdmin() ||
+        existing().uid == request.auth.uid ||
+        isOrganizerAdmin(existing().organizerId)
+      );
+      allow create: if isValidId(memberId) && isValidOrganizerMember(incoming(), memberId)
+        && isOrganizerAdmin(incoming().organizerId)
+        && incoming().createdAt == request.time;
+      allow update: if isValidId(memberId) && isValidOrganizerMember(incoming(), memberId)
+        && isOrganizerAdmin(existing().organizerId)
+        && incoming().organizerId == existing().organizerId
+        && incoming().uid == existing().uid
+        && incoming().createdAt == existing().createdAt;
+      allow delete: if isValidId(memberId) && isOrganizerAdmin(existing().organizerId);
+    }
+
+    // Events (public reads published events; organizer members read all their events)
+    match /events/{eventId} {
+      allow get: if isValidId(eventId) && (existing().status == 'published' || isOrganizerMember(existing().organizerId));
+      allow list: if existing().status == 'published' || isOrganizerMember(existing().organizerId);
+      allow create: if isValidId(eventId) && isValidEvent(incoming())
+        && isOrganizerAdmin(incoming().organizerId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(eventId) && isValidEvent(incoming())
+        && isOrganizerAdmin(existing().organizerId)
+        && incoming().organizerId == existing().organizerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time;
+
+      match /ticketTypes/{typeId} {
+        allow get: if isValidId(eventId) && isValidId(typeId) && (
+          get(/databases/$(database)/documents/events/$(eventId)).data.status == 'published' ||
+          isOrganizerMember(get(/databases/$(database)/documents/events/$(eventId)).data.organizerId)
+        );
+        allow list: if isValidId(eventId) && (
+          get(/databases/$(database)/documents/events/$(eventId)).data.status == 'published' ||
+          isOrganizerMember(get(/databases/$(database)/documents/events/$(eventId)).data.organizerId)
+        );
+        allow create: if isValidId(eventId) && isValidId(typeId)
+          && isValidTicketType(incoming(), eventId)
+          && exists(/databases/$(database)/documents/events/$(eventId))
+          && isOrganizerAdmin(get(/databases/$(database)/documents/events/$(eventId)).data.organizerId);
+        allow update: if isValidId(eventId) && isValidId(typeId)
+          && isValidTicketType(incoming(), eventId)
+          && isOrganizerAdmin(get(/databases/$(database)/documents/events/$(eventId)).data.organizerId);
+      }
+    }
+
+    // Tickets (PII protected: public can ONLY create valid pending tickets matching authoritative event & tier price)
+    match /tickets/{ticketId} {
+      allow get: if isValidTicketCode(ticketId) && isOrganizerMember(existing().organizerId);
+      allow list: if isOrganizerMember(existing().organizerId);
+      allow create: if isValidTicketCode(ticketId)
+        && isValidTicketBase(incoming(), ticketId)
+        && incoming().paymentStatus == 'pending'
+        && incoming().checkedIn == false
+        && !('checkedInAt' in incoming())
+        && !('checkedInBy' in incoming())
+        && !('paymentProvider' in incoming())
+        && !('paymentReference' in incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && exists(/databases/$(database)/documents/events/$(incoming().eventId))
+        && get(/databases/$(database)/documents/events/$(incoming().eventId)).data.status == 'published'
+        && get(/databases/$(database)/documents/events/$(incoming().eventId)).data.organizerId == incoming().organizerId
+        && get(/databases/$(database)/documents/events/$(incoming().eventId)).data.currency == incoming().currency
+        && exists(/databases/$(database)/documents/events/$(incoming().eventId)/ticketTypes/$(incoming().ticketTypeId))
+        && get(/databases/$(database)/documents/events/$(incoming().eventId)/ticketTypes/$(incoming().ticketTypeId)).data.active == true
+        && get(/databases/$(database)/documents/events/$(incoming().eventId)/ticketTypes/$(incoming().ticketTypeId)).data.price == incoming().price
+        && get(/databases/$(database)/documents/events/$(incoming().eventId)/ticketTypes/$(incoming().ticketTypeId)).data.name == incoming().category;
+
+      // Action-based update patterns for scoped event admins/staff only
+      allow update: if isValidTicketCode(ticketId)
+        && isValidTicketBase(incoming(), ticketId)
+        && isOrganizerMember(existing().organizerId)
+        && incoming().eventId == existing().eventId
+        && incoming().organizerId == existing().organizerId
+        && incoming().ticketTypeId == existing().ticketTypeId
+        && incoming().ticketCode == existing().ticketCode
+        && incoming().price == existing().price
+        && incoming().currency == existing().currency
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          // Action 1: Atomic door check-in (only once, only when paid)
+          (
+            existing().checkedIn == false &&
+            existing().paymentStatus == 'paid' &&
+            incoming().checkedIn == true &&
+            incoming().checkedInAt == request.time &&
+            incoming().checkedInBy == request.auth.uid &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['checkedIn', 'checkedInAt', 'checkedInBy', 'updatedAt'])
+          ) ||
+          // Action 2: Organizer admin payment reconciliation
+          (
+            isOrganizerAdmin(existing().organizerId) &&
+            existing().paymentStatus == 'pending' &&
+            incoming().paymentStatus == 'paid' &&
+            'paymentProvider' in incoming() && incoming().paymentProvider.size() >= 2 &&
+            'paymentReference' in incoming() && incoming().paymentReference.size() >= 3 &&
+            incoming().checkedIn == existing().checkedIn &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['paymentStatus', 'paymentProvider', 'paymentReference', 'updatedAt'])
+          ) ||
+          // Action 3: Organizer admin refund/void
+          (
+            isOrganizerAdmin(existing().organizerId) &&
+            existing().paymentStatus in ['pending', 'paid'] &&
+            incoming().paymentStatus in ['refunded', 'void'] &&
+            incoming().checkedIn == existing().checkedIn &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['paymentStatus', 'updatedAt'])
+          )
+        );
+    }
+
+    // Audit Logs (immutable append-only)
+    match /auditLogs/{logId} {
+      allow get: if isValidId(logId) && isOrganizerAdmin(existing().organizerId);
+      allow list: if isOrganizerAdmin(existing().organizerId);
+      allow create: if isValidId(logId) && isValidAuditLog(incoming()) && isOrganizerMember(incoming().organizerId);
+      allow update, delete: if false;
+    }
+  }
+}

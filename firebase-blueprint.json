@@ -1,0 +1,162 @@
+{
+  "entities": {
+    "Organizer": {
+      "title": "Organizer",
+      "description": "Event organizer tenant owning one or more events.",
+      "type": "object",
+      "properties": {
+        "slug": { "type": "string", "minLength": 2, "maxLength": 50, "pattern": "^[a-z0-9-]+$" },
+        "name": { "type": "string", "minLength": 2, "maxLength": 100 },
+        "contactEmail": { "type": "string", "format": "email", "minLength": 5, "maxLength": 120 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["slug", "name", "contactEmail", "createdAt"]
+    },
+    "OrganizerMember": {
+      "title": "OrganizerMember",
+      "description": "Membership binding a verified user UID to an organizer with a scoped role.",
+      "type": "object",
+      "properties": {
+        "organizerId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "email": { "type": "string", "format": "email", "minLength": 5, "maxLength": 120 },
+        "role": { "type": "string", "enum": ["owner", "admin", "staff"] },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["organizerId", "uid", "email", "role", "createdAt"]
+    },
+    "Event": {
+      "title": "Event",
+      "description": "Ticketed event with capacity, timezone, configurable currency, and lifecycle status.",
+      "type": "object",
+      "properties": {
+        "organizerId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "slug": { "type": "string", "minLength": 2, "maxLength": 64, "pattern": "^[a-z0-9-]+$" },
+        "name": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "description": { "type": "string", "maxLength": 2000 },
+        "startsAt": { "type": "string", "format": "date-time" },
+        "endsAt": { "type": "string", "format": "date-time" },
+        "timezone": { "type": "string", "minLength": 2, "maxLength": 64 },
+        "location": { "type": "string", "minLength": 2, "maxLength": 200 },
+        "capacity": { "type": "integer" },
+        "currency": { "type": "string", "minLength": 3, "maxLength": 3, "pattern": "^[A-Z]{3}$" },
+        "codePrefix": { "type": "string", "minLength": 2, "maxLength": 8, "pattern": "^[A-Z0-9]{2,8}$" },
+        "status": { "type": "string", "enum": ["draft", "published", "closed", "cancelled"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "organizerId",
+        "slug",
+        "name",
+        "description",
+        "startsAt",
+        "endsAt",
+        "timezone",
+        "location",
+        "capacity",
+        "currency",
+        "codePrefix",
+        "status",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "TicketType": {
+      "title": "TicketType",
+      "description": "Authoritative event-specific ticket tier and price.",
+      "type": "object",
+      "properties": {
+        "eventId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "name": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "description": { "type": "string", "maxLength": 400 },
+        "price": { "type": "integer" },
+        "capacity": { "type": "integer" },
+        "active": { "type": "boolean" },
+        "sortOrder": { "type": "integer" }
+      },
+      "required": ["eventId", "name", "description", "price", "active", "sortOrder"]
+    },
+    "Ticket": {
+      "title": "Ticket",
+      "description": "Guest registration ticket with unique code, payment status, and atomic check-in flag.",
+      "type": "object",
+      "properties": {
+        "eventId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "organizerId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "ticketTypeId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "ticketCode": { "type": "string", "minLength": 6, "maxLength": 20, "pattern": "^[A-Z0-9]{2,8}-[A-F0-9]{8}$" },
+        "guestName": { "type": "string", "minLength": 2, "maxLength": 80 },
+        "guestEmail": { "type": "string", "format": "email", "minLength": 5, "maxLength": 120 },
+        "category": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "price": { "type": "integer" },
+        "currency": { "type": "string", "minLength": 3, "maxLength": 3 },
+        "paymentStatus": { "type": "string", "enum": ["pending", "paid", "refunded", "void"] },
+        "paymentProvider": { "type": "string", "maxLength": 40 },
+        "paymentReference": { "type": "string", "maxLength": 120 },
+        "checkedIn": { "type": "boolean" },
+        "checkedInAt": { "type": "string", "format": "date-time" },
+        "checkedInBy": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "eventId",
+        "organizerId",
+        "ticketTypeId",
+        "ticketCode",
+        "guestName",
+        "guestEmail",
+        "category",
+        "price",
+        "currency",
+        "paymentStatus",
+        "checkedIn",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "AuditLog": {
+      "title": "AuditLog",
+      "description": "Immutable administrative audit trail for payment updates, check-ins, and event changes.",
+      "type": "object",
+      "properties": {
+        "eventId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "organizerId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "ticketCode": { "type": "string", "maxLength": 20 },
+        "actorUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "actorEmail": { "type": "string", "maxLength": 120 },
+        "action": { "type": "string", "enum": ["payment_confirmed", "payment_refunded", "ticket_checked_in", "event_created", "event_updated", "ticket_type_updated", "member_added"] },
+        "summary": { "type": "string", "minLength": 2, "maxLength": 300 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["eventId", "organizerId", "actorUid", "actorEmail", "action", "summary", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/organizers/{organizerId}": {
+      "schema": { "$ref": "#/entities/Organizer" },
+      "description": "Organizer tenant records."
+    },
+    "/organizerMembers/{memberId}": {
+      "schema": { "$ref": "#/entities/OrganizerMember" },
+      "description": "Scoped organizer membership records keyed by {organizerId}_{uid}."
+    },
+    "/events/{eventId}": {
+      "schema": { "$ref": "#/entities/Event" },
+      "description": "Events managed by organizers."
+    },
+    "/events/{eventId}/ticketTypes/{typeId}": {
+      "schema": { "$ref": "#/entities/TicketType" },
+      "description": "Authoritative event ticket tiers and pricing."
+    },
+    "/tickets/{ticketId}": {
+      "schema": { "$ref": "#/entities/Ticket" },
+      "description": "Issued tickets keyed by unique ticketCode."
+    },
+    "/auditLogs/{logId}": {
+      "schema": { "$ref": "#/entities/AuditLog" },
+      "description": "Append-only audit trail for event administrative actions."
+    }
+  }
+}

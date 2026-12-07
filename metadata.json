@@ -1,0 +1,8 @@
+{
+  "name": "KCM Ticketing",
+  "description": "Multi-event registration, payment reconciliation, and atomic door check-in platform for KCM Events.",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}
